@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,8 @@ dynamic = ["version"]
 description = "把 B站/抖音/快手/小红书/知乎/公众号/YouTube 链接和 QQ/微信聊天记录转成干净的 Markdown 语料"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "yt-dlp==2026.8.19",
     "yt-dlp-ejs==0.8.0",

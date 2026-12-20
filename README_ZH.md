@@ -55,20 +55,36 @@ flowchart LR
 
 ---
 
-## 安装（Windows）
+## 安装与首次验证（Windows）
 
-需要 Python 3.10+（推荐 3.11 或 3.12），NVIDIA 显卡可选。
+需要 Python 3.10+（推荐 3.11–3.13），NVIDIA 显卡可选。
+
+### 1. 安装依赖（CPU 模式可直接加 `-Cpu`）
 
 ```powershell
 git clone https://github.com/Daemon0228/feed2llm.git
 cd feed2llm
-powershell -ExecutionPolicy Bypass -File install.ps1
-# 需要代理：   -Proxy http://127.0.0.1:7890
-# 用国内镜像： -Mirror
-# 没有 N 卡：  -Cpu
+powershell -ExecutionPolicy Bypass -File install.ps1 -Cpu -Mirror
+# 有 NVIDIA 显卡可去掉 -Cpu（默认安装 CUDA 12 运行库）
+# 需要代理可加：-Proxy http://127.0.0.1:7890
+# 不需要桌面快捷方式可加：-NoShortcut
 ```
 
-脚本会创建 `.venv`，安装锁定版本的依赖（有 N 卡时连同 CUDA 运行库），把数据放在项目下的 `data\`，最后跑一次 `doctor` 自检，可重复运行。首次遇到无字幕视频时会自动下载 `large-v3-turbo` 模型（约 1.5GB，HuggingFace 不通时自动切换 `hf-mirror`）。
+脚本会创建隔离虚拟环境 `.venv`，安装依赖，把便携数据放在项目下的 `data\`（`-Cpu` 会自动在 `data\config.json` 写入 `"device": "cpu"`），最后自动跑一次 `doctor` 自检，可重复运行。
+
+### 2. 用内置样例录音完成第一次转换（CPU 模式快速验证）
+
+仓库自带一段 22 秒自制中文样例录音（[`examples/sample_demo.mp3`](examples/sample_demo.mp3)）与预期输出（[`examples/sample_demo.expected.md`](examples/sample_demo.expected.md)）。**终端请直接调用 `.\.venv\Scripts\feed2llm`**（或先执行 `.\.venv\Scripts\Activate.ps1`）：
+
+```powershell
+# 1) 环境与连通性自检
+.\.venv\Scripts\feed2llm doctor
+
+# 2) 用 ~145MB 的 base 模型快速验证 CPU 转写（无需先下 1.6GB 大模型）
+.\.venv\Scripts\feed2llm examples\sample_demo.mp3 --model base --device cpu --lang zh
+```
+
+首次运行会从 HuggingFace（不通时自动切换 `hf-mirror`）下载模型一次；默认模型为 `large-v3-turbo`（约 1.6 GB），CPU 快速试用推荐先用 `--model base`（约 145 MB）或 `--model small`（约 465 MB）。更多说明见 [`examples/README.md`](examples/README.md)。
 
 ---
 
@@ -86,15 +102,24 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 结果写入桌面的 `feed2llm输出\`，同时复制到剪贴板。同一条内容再次处理会直接复用缓存（`--force` 强制重做）。
 
 ```powershell
-feed2llm https://b23.tv/5W9eJYy
-feed2llm BV1VNew67EsV --parts all            # B站全部分P
-feed2llm "7.66 复制打开抖音…https://v.douyin.com/xxxx/"
-feed2llm 聊天记录.txt --max-chars 60000      # 超长聊天记录按天切成多段
-feed2llm D:\录音\ -j 4                       # 整个文件夹并发转写
-feed2llm doctor                              # 环境与连通性自检
+.\.venv\Scripts\feed2llm https://b23.tv/5W9eJYy
+.\.venv\Scripts\feed2llm BV1VNew67EsV --parts all            # B站全部分P
+.\.venv\Scripts\feed2llm "7.66 复制打开抖音…https://v.douyin.com/xxxx/"
+.\.venv\Scripts\feed2llm 聊天记录.txt --max-chars 60000      # 超长聊天记录按天切成多段
+.\.venv\Scripts\feed2llm D:\录音\ -j 4                       # 整个文件夹并发转写
+.\.venv\Scripts\feed2llm doctor                              # 环境与连通性自检
 ```
 
-常用参数：`--lang zh`、`--force-asr`、`--model large-v3`、`--no-timestamps`、`--format txt`、`--stdout`、`-j 4`。
+常用参数：`--lang zh`、`--force-asr`、`--model base|small|large-v3-turbo`、`--device cpu`、`--no-timestamps`、`--format txt`、`--stdout`、`-j 4`。
+
+---
+
+## 已知限制与问题反馈
+
+- **平台支持**：一键安装脚本、剪贴板监听（`watch`）和桌面快捷方式目前面向 Windows 10/11；核心 CLI 与测试在 Linux 上同样可运行。
+- **模型大小与速度**：默认 `large-v3-turbo`（约 1.6 GB）在无 NVIDIA 显卡的 CPU 模式下较慢，建议 CPU 用户优先加 `--model base` 或 `--model small`；若路径含中文字符导致模型加载失败，可设置环境变量 `FEED2LLM_MODEL_DIR` 指向纯英文目录。
+- **反爬与登录态**：小红书、知乎、B 站 AI 字幕依赖本地登录态（Cookie 仅存本机 `data\cookies\`），YouTube 部分视频需要本机有 Node.js / Deno。
+- **反馈入口**：遇到安装或转写报错，欢迎到 [GitHub Issues](https://github.com/Daemon0228/feed2llm/issues/new?template=bug_report.md) 提交**脱敏后的 `doctor` 输出与报错日志**（请勿粘贴私人聊天记录、Cookie 或 API 密钥）。
 
 ---
 

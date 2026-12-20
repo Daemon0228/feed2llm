@@ -1,6 +1,8 @@
 """本地语音转写：faster-whisper + NVIDIA GPU，显存不足/驱动问题时逐级降级，最终兜底 CPU。"""
 from __future__ import annotations
 
+import gc
+import io
 import os
 import re
 import site
@@ -22,6 +24,15 @@ REPOS = {
     "small": "Systran/faster-whisper-small",
     "base": "Systran/faster-whisper-base",
     "tiny": "Systran/faster-whisper-tiny",
+}
+_MODEL_SIZES = {
+    "large-v3-turbo": "约 1.6GB",
+    "turbo": "约 1.6GB",
+    "large-v3": "约 3.1GB",
+    "medium": "约 1.5GB",
+    "small": "约 465MB",
+    "base": "约 145MB",
+    "tiny": "约 75MB",
 }
 _MODEL_FILES = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
 
@@ -73,17 +84,36 @@ def _setup_cuda_dlls() -> list[str]:
     return found
 
 
+def _cuda_runtime_ready() -> tuple[bool, str]:
+    """检查 Windows 上 CTranslate2 所需的 CUDA 12 运行库（cublas64_12.dll）是否可加载。"""
+    if sys.platform != "win32":
+        return True, ""
+    import ctypes
+
+    _setup_cuda_dlls()
+    try:
+        ctypes.WinDLL("cublas64_12.dll")
+        return True, ""
+    except OSError:
+        return False, "缺少 CUDA 12 运行库（cublas64_12.dll）；CPU 模式可直接用，启用 GPU 请重跑 install.ps1（不加 -Cpu）"
+
+
 def cuda_info() -> dict:
-    """供 doctor 命令使用：GPU 数量与可用精度。"""
+    """供 doctor 命令使用：GPU 数量、可用精度与 CUDA 运行库状态。"""
     _setup_cuda_dlls()
     import ctranslate2
 
-    info = {"ctranslate2": ctranslate2.__version__, "cuda_devices": 0, "compute_types": []}
+    info = {"ctranslate2": ctranslate2.__version__, "cuda_devices": 0, "compute_types": [], "runtime_ok": True}
     try:
         info["cuda_devices"] = ctranslate2.get_cuda_device_count()
         if info["cuda_devices"]:
             info["compute_types"] = sorted(ctranslate2.get_supported_compute_types("cuda"))
+            ok, err = _cuda_runtime_ready()
+            info["runtime_ok"] = ok
+            if not ok:
+                info["error"] = err
     except Exception as e:  # noqa: BLE001
+        info["runtime_ok"] = False
         info["error"] = str(e)
     return info
 
@@ -130,7 +160,8 @@ def ensure_model(name: str = DEFAULT_MODEL) -> Path:
 
     import huggingface_hub  # 必须在设置 HF_ENDPOINT 之后导入
 
-    log.info(f"首次使用，下载语音识别模型 {repo}（约 1.6GB，只需一次）")
+    size_hint = _MODEL_SIZES.get(name, "首次需下载模型文件")
+    log.info(f"首次使用，下载语音识别模型 {repo}（{size_hint}，只需一次）")
     log.info(f"  来源：{os.environ.get('HF_ENDPOINT', 'https://huggingface.co')}  →  {target}")
     last: Exception | None = None
     for i in range(4):
@@ -167,12 +198,14 @@ class Transcriber:
             return [("cpu", self.compute_type or "int8")]
         cands: list[tuple[str, str]] = []
         info = cuda_info()
-        if info["cuda_devices"]:
+        if info["cuda_devices"] and info.get("runtime_ok", True):
             supported = set(info["compute_types"])
             order = [self.compute_type] if self.compute_type else ["float16", "int8_float16", "int8"]
             cands += [("cuda", c) for c in order if c in supported or self.compute_type]
         elif self.device == "cuda":
             raise RuntimeError(f"未检测到可用的 NVIDIA GPU（{info.get('error', '驱动或 CUDA 运行库缺失')}）")
+        elif info["cuda_devices"] and not info.get("runtime_ok", True):
+            log.info(f"检测到 NVIDIA GPU 但{info.get('error', '缺少 CUDA 运行库')}，自动使用 CPU 模式")
         if self.device == "auto":
             cands.append(("cpu", "int8"))
         return cands
@@ -220,10 +253,8 @@ class Transcriber:
                    hint: str | None = None) -> tuple[list[Seg], str]:
         """返回 (片段列表, 语种)。GPU 显存不足时自动减小 batch 重试，再不行降级到下一档精度。
         hint：视频标题等上下文，拼进提示词，能改善人名、书名等专有名词的识别。"""
-        from faster_whisper.audio import decode_audio
-
         self.load()
-        audio = decode_audio(str(audio_path), sampling_rate=16000)
+        audio = _decode_audio(audio_path, sampling_rate=_SR)
         duration = len(audio) / 16000
         lang = language or self.language or self._detect_language(audio)
         log.info(f"  本地转写中：音频 {fmt_duration(duration)}，语种 {lang}，后端 {self.backend}")
@@ -253,17 +284,22 @@ class Transcriber:
                     log.warning(f"显存不足，batch 降为 {batch} 重试")
                     continue
                 if self.backend.startswith("cuda"):
-                    log.warning(f"GPU 转写出错（{e}），降级重试")
-                    self._downgrade()
+                    missing_lib = any(k in msg for k in ("cublas", "cudnn", "not found", "cannot be loaded"))
+                    log.warning(f"GPU 转写出错（{e}），{'直接切换到 CPU' if missing_lib else '降级重试'}")
+                    self._downgrade(drop_cuda=missing_lib)
                     batch = self.batch_size
                     continue
                 raise
 
-    def _downgrade(self):
+    def _downgrade(self, *, drop_cuda: bool = False):
         cands = self._candidates()
         cur = tuple(self.backend.split("/"))
         idx = cands.index(cur) if cur in cands else -1
         rest = cands[idx + 1:]
+        if drop_cuda:
+            rest = [c for c in rest if c[0] != "cuda"]
+        if not rest and self.device == "auto":
+            rest = [("cpu", "int8")]
         if not rest:
             raise RuntimeError("所有转写后端均失败")
         from faster_whisper import BatchedInferencePipeline, WhisperModel
@@ -394,6 +430,47 @@ def split_points(audio, chunk_sec: int, search_sec: int = 15) -> list[int]:
 
 
 _cc = None
+
+
+def _decode_audio(audio_path: Path | str, sampling_rate: int = _SR):
+    """解码音频为单声道 float32 PCM。兼容 PyAV >= 17（移除了 faster-whisper 1.2.1 仍在传递的 metadata_errors 参数）。"""
+    from faster_whisper.audio import decode_audio
+
+    try:
+        return decode_audio(str(audio_path), sampling_rate=sampling_rate)
+    except TypeError as e:
+        if "metadata_errors" not in str(e):
+            raise
+        return _decode_audio_pyav(str(audio_path), sampling_rate=sampling_rate)
+
+
+def _decode_audio_pyav(input_file: str, sampling_rate: int = _SR):
+    import av
+    import numpy as np
+    from faster_whisper.audio import _group_frames, _ignore_invalid_frames, _resample_frames
+
+    resampler = av.audio.resampler.AudioResampler(
+        format="s16",
+        layout="mono",
+        rate=sampling_rate,
+    )
+    raw_buffer = io.BytesIO()
+    dtype = None
+    with av.open(input_file, mode="r") as container:
+        frames = container.decode(audio=0)
+        frames = _ignore_invalid_frames(frames)
+        frames = _group_frames(frames, 500000)
+        frames = _resample_frames(frames, resampler)
+        for frame in frames:
+            array = frame.to_ndarray()
+            dtype = array.dtype
+            raw_buffer.write(array)
+    del resampler
+    gc.collect()
+    if dtype is None:
+        return np.zeros(0, dtype=np.float32)
+    audio = np.frombuffer(raw_buffer.getbuffer(), dtype=dtype)
+    return audio.astype(np.float32) / 32768.0
 
 
 def _to_simplified(text: str) -> str:

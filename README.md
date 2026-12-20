@@ -70,39 +70,52 @@ flowchart LR
 
 ## Quick Start (Windows)
 
-Requires **Python 3.10+** (3.11 / 3.12 recommended). NVIDIA GPU is optional.
+Requires **Python 3.10+** (3.11–3.13 recommended). NVIDIA GPU is optional.
 
 ```powershell
 git clone https://github.com/Daemon0228/feed2llm.git
 cd feed2llm
-powershell -ExecutionPolicy Bypass -File install.ps1
+powershell -ExecutionPolicy Bypass -File install.ps1 -Cpu -Mirror
 # Optional flags:
 #   -Proxy http://127.0.0.1:7890
-#   -Mirror   (use China PyPI mirror)
-#   -Cpu      (CPU-only install without CUDA wheels)
+#   -Mirror      (use China PyPI mirror)
+#   -Cpu         (CPU-only install without CUDA wheels; sets device=cpu in data\config.json)
+#   -NoShortcut  (skip desktop shortcuts)
+```
+
+### First-Run Verification (CPU Mode with Sample Audio)
+
+Run from the isolated `.venv` (`.\.venv\Scripts\feed2llm`, or activate `.\.venv\Scripts\Activate.ps1` first). The repo includes a 22-second sample recording ([`examples/sample_demo.mp3`](examples/sample_demo.mp3)) and expected output ([`examples/sample_demo.expected.md`](examples/sample_demo.expected.md)):
+
+```powershell
+# 1. Check dependencies, GPU/CPU runtime, and network reachability
+.\.venv\Scripts\feed2llm doctor
+
+# 2. Verify local CPU transcription with the compact ~145 MB base model
+.\.venv\Scripts\feed2llm examples\sample_demo.mp3 --model base --device cpu --lang zh
 ```
 
 ### Usage Examples
 
 ```powershell
 # Bilibili short link or BV id (including all parts)
-feed2llm https://b23.tv/5W9eJYy
-feed2llm BV1VNew67EsV --parts all
+.\.venv\Scripts\feed2llm https://b23.tv/5W9eJYy
+.\.venv\Scripts\feed2llm BV1VNew67EsV --parts all
 
 # Paste raw share text directly — URLs are extracted automatically
-feed2llm "7.66 复制打开抖音…https://v.douyin.com/xxxx/"
+.\.venv\Scripts\feed2llm "7.66 复制打开抖音…https://v.douyin.com/xxxx/"
 
 # Chunk long chat exports by day for LLM context windows
-feed2llm chat_export.txt --max-chars 60000
+.\.venv\Scripts\feed2llm chat_export.txt --max-chars 60000
 
 # Batch-transcribe an entire folder of recordings
-feed2llm D:\recordings\ -j 4
+.\.venv\Scripts\feed2llm D:\recordings\ -j 4
 
 # Run environment diagnostics
-feed2llm doctor
+.\.venv\Scripts\feed2llm doctor
 ```
 
-> Desktop shortcuts (`feed2llm 转Markdown` and `feed2llm 剪贴板监听`) are created automatically during installation. See [README_ZH.md](README_ZH.md) for full platform cookie setup and chat export guides.
+> Desktop shortcuts (`feed2llm 转Markdown` and `feed2llm 剪贴板监听`) are created automatically during installation (unless `-NoShortcut` is passed). See [README_ZH.md](README_ZH.md) for platform cookie guides, known limitations, and [GitHub Issues](https://github.com/Daemon0228/feed2llm/issues/new?template=bug_report.md) for sanitized bug reports (never share private chat logs, cookies, or API keys).
 
 ---
 

@@ -67,7 +67,7 @@ def _main_parser(cfg: dict) -> argparse.ArgumentParser:
     g.add_argument("--no-term-fix", action="store_true",
                    help="不用标题/简介里的术语校正转写中的同音错字（默认开启，仅中文）")
     g.add_argument("--model", default=cfg.get("model", "large-v3-turbo"),
-                   help="Whisper 模型：large-v3-turbo（默认）/ large-v3 / medium / small，或本地目录")
+                   help="Whisper 模型：large-v3-turbo（默认）/ large-v3 / medium / small / base / tiny，或本地目录")
     g.add_argument("--device", default=cfg.get("device", "auto"), choices=("auto", "cuda", "cpu"))
     g.add_argument("--compute-type", default=cfg.get("compute_type"), help="float16 / int8_float16 / int8")
     g.add_argument("--batch-size", type=int, default=int(cfg.get("batch_size", 8)))
@@ -477,8 +477,10 @@ def cmd_doctor(argv: list[str]) -> int:
         from .asr import REPOS, cuda_info
 
         info = cuda_info()
-        if info["cuda_devices"]:
+        if info["cuda_devices"] and info.get("runtime_ok", True):
             row("NVIDIA GPU", True, f"{info['cuda_devices']} 块，精度 {', '.join(info['compute_types'])}")
+        elif info["cuda_devices"]:
+            row("NVIDIA GPU", None, f"检测到 {info['cuda_devices']} 块 GPU，但{info.get('error', '缺少 CUDA 运行库')}")
         else:
             row("NVIDIA GPU", None, f"不可用，将用 CPU 转写（{info.get('error', '未检测到 CUDA 设备')}）")
         repo = REPOS.get(a.model, a.model)

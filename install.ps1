@@ -86,17 +86,34 @@ if (-not ((Get-Command node -ErrorAction SilentlyContinue) -or (Get-Command deno
 } else {
     Write-Host "    JS 运行时：OK"
 }
-if ($Proxy) {
+if ($Proxy -or $Cpu) {
     $cfgPath = Join-Path $data "config.json"
-    if (-not (Test-Path $cfgPath)) {
+    $cfgObj = @{}
+    if (Test-Path $cfgPath) {
+        try {
+            $parsed = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($prop in $parsed.PSObject.Properties) { $cfgObj[$prop.Name] = $prop.Value }
+        } catch { }
+    }
+    $changed = $false
+    if ($Proxy -and -not $cfgObj.ContainsKey("proxy")) {
+        $cfgObj["proxy"] = $Proxy
+        $changed = $true
+    }
+    if ($Cpu -and -not $cfgObj.ContainsKey("device")) {
+        $cfgObj["device"] = "cpu"
+        $changed = $true
+    }
+    if ($changed) {
         # 写成无 BOM 的 UTF-8，Python 端按 utf-8 读取
-        [IO.File]::WriteAllText($cfgPath, "{`"proxy`": `"$Proxy`"}", (New-Object Text.UTF8Encoding $false))
-        Write-Host "    已把代理写入 $cfgPath"
+        $json = $cfgObj | ConvertTo-Json -Depth 4
+        [IO.File]::WriteAllText($cfgPath, $json, (New-Object Text.UTF8Encoding $false))
+        Write-Host "    已更新配置 $cfgPath"
     }
 }
 
 # ---------- 5. 自检 ----------
-Step "环境自检（首次处理无字幕视频时会自动下载约 1.5GB 的语音识别模型）"
+Step "环境自检（首次转写会自动下载 Whisper 模型：默认 large-v3-turbo 约 1.6GB，CPU 快速试用可加 --model base 约 145MB）"
 & $venvPy -m feed2llm doctor
 
 if (-not $NoShortcut) {
@@ -107,4 +124,6 @@ if (-not $NoShortcut) {
 Write-Host "`n安装完成。" -ForegroundColor Green
 Write-Host "  双击 feed2llm.bat        处理剪贴板里的链接（或把文件拖到它上面）"
 Write-Host "  双击 feed2llm-watch.bat  开启剪贴板监听，复制链接即自动处理"
-Write-Host "  终端：.\.venv\Scripts\feed2llm https://b23.tv/xxxx"
+Write-Host "  环境自检：.\.venv\Scripts\feed2llm doctor"
+Write-Host "  样例试跑（CPU 快速验证）：.\.venv\Scripts\feed2llm examples\sample_demo.mp3 --model base --device cpu --lang zh"
+Write-Host "  链接转换：.\.venv\Scripts\feed2llm https://b23.tv/xxxx"

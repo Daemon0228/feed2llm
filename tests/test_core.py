@@ -435,3 +435,39 @@ def test_term_fix_uses_author_name():
     from feed2llm.terms import correct_terms
     out, fixes = correct_terms([Seg(0, 1, "别忘记一键三连并关注汉马网。")], "女性是否天生政治意识落后？\n捍马网")
     assert out[0].text == "别忘记一键三连并关注捍马网。" and fixes["汉马网→捍马网"] == 1
+
+
+# ---------------- ASR 兼容性与降级 ----------------
+def test_decode_audio_falls_back_on_pyav_metadata_errors(monkeypatch):
+    import faster_whisper.audio as fw_audio
+    from feed2llm.asr import _decode_audio
+
+    sample = Path(__file__).resolve().parent.parent / "examples" / "sample_demo.mp3"
+    assert sample.is_file()
+
+    def broken_decode(*_args, **_kwargs):
+        raise TypeError("open() got an unexpected keyword argument 'metadata_errors'")
+
+    monkeypatch.setattr(fw_audio, "decode_audio", broken_decode)
+    pcm = _decode_audio(sample, sampling_rate=16000)
+    assert pcm.dtype.name == "float32"
+    assert len(pcm) > 16000 * 10
+
+
+def test_transcriber_skips_cuda_when_runtime_missing(monkeypatch):
+    from feed2llm import asr
+
+    monkeypatch.setattr(
+        asr,
+        "cuda_info",
+        lambda: {"ctranslate2": "4.9.4", "cuda_devices": 1, "compute_types": ["float16", "int8"], "runtime_ok": False, "error": "missing cublas"},
+    )
+    t = asr.Transcriber(model="base", device="auto")
+    assert t._candidates() == [("cpu", "int8")]
+
+
+def test_model_sizes_cover_all_repos():
+    from feed2llm.asr import REPOS, _MODEL_SIZES
+
+    assert set(REPOS).issubset(set(_MODEL_SIZES))
+
