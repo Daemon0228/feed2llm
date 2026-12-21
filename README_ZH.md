@@ -22,6 +22,10 @@
 
 ---
 
+<p align="center">
+  <img src="docs/feed2llm-demo.gif" alt="feed2llm v0.1.1 终端实测演示：doctor 自检与 2.6 秒 CPU 转写生成 Markdown" width="90%" />
+</p>
+
 ## 核心支持范围
 
 一个入口，把各平台内容和聊天记录变成干净的 Markdown，直接喂给大模型（粘贴整段分享文本即可，链接会自动抠出、短链自动展开）：

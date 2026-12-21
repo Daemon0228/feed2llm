@@ -22,6 +22,10 @@
 
 ---
 
+<p align="center">
+  <img src="docs/feed2llm-demo.gif" alt="feed2llm v0.1.1 CLI demo: doctor check and 2.6s CPU sample transcription to Markdown" width="90%" />
+</p>
+
 ## Why `feed2llm`?
 
 Feeding real-world Chinese & global media into LLMs or RAG pipelines usually means fighting share-text noise, anti-scraping signatures, missing subtitles, bloated chat export formats, and GPU OOM crashes. **`feed2llm`** unifies them behind a single CLI, drag-and-drop shortcut, and clipboard watcher.
